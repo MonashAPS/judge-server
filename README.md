@@ -234,3 +234,5 @@ optional arguments:
 ## Documentation
 
 For info on the problem file format and more, [read the documentation](https://docs.dmoj.ca).
+
+<!-- push-access test from swofty on 2026-05-15 -->
