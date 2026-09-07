@@ -3,7 +3,10 @@ FROM ghcr.io/dmoj/runtimes-tier3:latest
 ARG TAG=master
 RUN mkdir /judge /problems && cd /judge && \
 	curl -L https://github.com/MonashAPS/judge-server/archive/"${TAG}".tar.gz | tar -xz --strip-components=1 && \
-    python3 -m venv --prompt=DMOJ /env && \
+    # The runtimes image's Python has pip but no ensurepip, so venv cannot bootstrap;
+    # virtualenv ships its own pip and setuptools wheels.
+    python3 -m pip install --no-cache-dir virtualenv && \
+    python3 -m virtualenv --prompt=DMOJ /env && \
 	/env/bin/pip3 install cython setuptools && \
 	/env/bin/pip3 install -e . && \
 	/env/bin/python3 setup.py develop && \
