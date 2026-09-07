@@ -1,6 +1,9 @@
+import fcntl
 import hashlib
 import os
 import pty
+import struct
+import termios
 from typing import Any, Dict, IO, List, Optional, Tuple, Union
 
 import pylru
@@ -115,8 +118,16 @@ class CompiledExecutor(BaseExecutor, metaclass=_CompiledExecutorMeta):
     def get_compile_popen_kwargs(self) -> Dict[str, Any]:
         return {}
 
+    def get_compiler_read_fs(self) -> List[FilesystemAccessRule]:
+        return self.get_fs() + self.compiler_read_fs
+
+    def get_compiler_write_fs(self) -> List[FilesystemAccessRule]:
+        return self.get_write_fs() + self.compiler_write_fs
+
     def get_compiler_security(self):
-        sec = CompilerIsolateTracer(tmpdir=self._dir, read_fs=self.compiler_read_fs, write_fs=self.compiler_write_fs)
+        sec = CompilerIsolateTracer(
+            tmpdir=self._dir, read_fs=self.get_compiler_read_fs(), write_fs=self.get_compiler_write_fs()
+        )
         return self._add_syscalls(sec, self.compiler_syscalls)
 
     def create_compile_process(self, args: List[str]) -> TracedPopen:
@@ -126,9 +137,14 @@ class CompiledExecutor(BaseExecutor, metaclass=_CompiledExecutorMeta):
         #
         # Emulate the streams of a process connected to a terminal: stdin, stdout, and stderr are all ptys.
         _master, _slave = pty.openpty()
+
+        # Some runtimes helpfully try to word-wrap error messages by determining the width of the screen. Lie and say
+        # we're a 80x1024 terminal, so they don't try wrapping to 1-column width.
+        fcntl.ioctl(_slave, termios.TIOCSWINSZ, struct.pack('HHHH', 1024, 80, 0, 0))
+
         # Some runtimes *cough cough* Swift *cough cough* actually check the environment variables too.
         env = self.get_compile_env() or os.environ.copy()
-        env['TERM'] = 'xterm'
+        env.setdefault('TERM', 'xterm')
         # Instruct compilers to put their temporary files into the submission directory,
         # so that we can allow it as writeable, rather than of all of /tmp.
         assert self._dir is not None
@@ -184,7 +200,7 @@ class CompiledExecutor(BaseExecutor, metaclass=_CompiledExecutorMeta):
         try:
             output = safe_communicate(process, None, outlimit=limit, errlimit=limit)[self.compile_output_index]
         except OutputLimitExceeded:
-            output = b'compiler output too long (> 64kb)'
+            output = b'compiler output too long (> %d kiB)' % (limit // 1024)
 
         if self.is_failed_compile(process):
             if process.is_tle:

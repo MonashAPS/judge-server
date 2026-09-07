@@ -34,7 +34,6 @@ class MonoExecutor(CompiledExecutor):
     data_grace = 65536
     cptbox_popen_class = MonoTracedPopen
     fs = [RecursiveDir('/etc/mono')]
-    compiler_read_fs = fs
     # Mono sometimes forks during its crashdump procedure, but continues even if
     # the call to fork fails.
     syscalls = [
@@ -45,6 +44,11 @@ class MonoExecutor(CompiledExecutor):
         'clock_nanosleep',
         ('fork', ACCESS_EAGAIN),
     ]
+
+    def get_compile_env(self) -> Dict[str, str]:
+        env = super().get_compile_env() or os.environ.copy()
+        env['TERM'] = 'dumb'
+        return env
 
     def get_env(self) -> Dict[str, str]:
         env = super().get_env()

@@ -30,7 +30,9 @@ _SYSCALL_INDICIES[PTBOX_ABI_FREEBSD_X64] = 4
 _SYSCALL_INDICIES[PTBOX_ABI_ARM64] = 5
 
 FREEBSD = sys.platform.startswith('freebsd')
-BAD_SECCOMP = sys.platform == 'linux' and tuple(map(int, os.uname().release.partition('-')[0].split('.'))) < (4, 8)
+BAD_SECCOMP = sys.platform == 'linux' and tuple(
+    map(int, os.uname().release.partition('+')[0].partition('-')[0].split('.'))
+) < (4, 8)
 
 _address_bits = {
     PTBOX_ABI_X86: 32,
@@ -223,6 +225,12 @@ class TracedPopen(Process):
                 raise RuntimeError('failed to spawn child')
             elif self.returncode == PTBOX_SPAWN_FAIL_SETAFFINITY:
                 raise RuntimeError('failed to set child affinity')
+            elif self.returncode == PTBOX_SPAWN_FAIL_SETRLIMIT2:
+                raise RuntimeError('failed to rlimit child resource usage')
+            elif self.returncode == PTBOX_SPAWN_FAIL_CHDIR:
+                raise RuntimeError('failed to chdir child')
+            elif self.returncode == PTBOX_SPAWN_FAIL_DUP2:
+                raise RuntimeError('failed to dup child stdio')
             elif self.returncode >= 0:
                 raise RuntimeError('process failed to initialize with unknown exit code: %d' % self.returncode)
         return self.returncode
@@ -289,7 +297,7 @@ class TracedPopen(Process):
     def _protection_fault(self, syscall: int, is_update: bool) -> None:
         # When signed, 0xFFFFFFFF is equal to -1, meaning that ptrace failed to read the syscall for some reason.
         # We can't continue debugging as this could potentially be unsafe, so we should exit loudly.
-        # See <https://github.com/DMOJ/judge/issues/181> for more details.
+        # See <https://github.com/DMOJ/judge-server/issues/181> for more details.
         if syscall == -1:
             err = self._last_ptrace_errno
             if err is None:

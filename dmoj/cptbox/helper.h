@@ -9,6 +9,9 @@
 #define PTBOX_SPAWN_FAIL_TRACEME      204
 #define PTBOX_SPAWN_FAIL_EXECVE       205
 #define PTBOX_SPAWN_FAIL_SETAFFINITY  206
+#define PTBOX_SPAWN_FAIL_SETRLIMIT2   207
+#define PTBOX_SPAWN_FAIL_CHDIR        208
+#define PTBOX_SPAWN_FAIL_DUP2         209
 
 struct child_config {
     unsigned long memory;
@@ -35,7 +38,7 @@ int cptbox_child_run(const struct child_config *config);
 char *bsd_get_proc_cwd(pid_t pid);
 char *bsd_get_proc_fdno(pid_t pid, int fdno);
 
-int memory_fd_create(void);
-int memory_fd_seal(int fd);
+int cptbox_memfd_create(void);
+int cptbox_memfd_seal(int fd);
 
 #endif

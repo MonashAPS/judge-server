@@ -95,10 +95,16 @@ PTBOX_SPAWN_FAIL_SECCOMP: int
 PTBOX_SPAWN_FAIL_TRACEME: int
 PTBOX_SPAWN_FAIL_EXECVE: int
 PTBOX_SPAWN_FAIL_SETAFFINITY: int
+PTBOX_SPAWN_FAIL_SETRLIMIT2: int
+PTBOX_SPAWN_FAIL_CHDIR: int
+PTBOX_SPAWN_FAIL_DUP2: int
 
 AT_FDCWD: int
 bsd_get_proc_cwd: Callable[[int], str]
 bsd_get_proc_fdno: Callable[[int, int], str]
 
-memory_fd_create: Callable[[], int]
-memory_fd_seal: Callable[[int], None]
+memfd_create: Callable[[], int]
+memfd_seal: Callable[[int], None]
+
+class BufferProxy:
+    def _get_real_buffer(self): ...

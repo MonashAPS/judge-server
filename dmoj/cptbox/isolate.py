@@ -147,6 +147,7 @@ class IsolateTracer(dict):
                 sys_clock_gettime: ALLOW,
                 sys_clock_gettime64: ALLOW,
                 sys_clock_getres: ALLOW,
+                sys_clock_nanosleep: ALLOW,
                 sys_gettimeofday: ALLOW,
                 sys_getpid: ALLOW,
                 sys_getppid: ALLOW,
@@ -186,7 +187,7 @@ class IsolateTracer(dict):
                     sys_sysctlbyname: ALLOW,  # TODO: More strict?
                     sys_issetugid: ALLOW,
                     sys_rtprio_thread: ALLOW,  # EPERMs when invalid anyway
-                    sys_umtx_op: ALLOW,  # http://fxr.watson.org/fxr/source/kern/kern_umtx.c?v=FREEBSD60#L720
+                    sys_umtx_op: ALLOW,  # http://fxr.watson.org/fxr/source/kern/kern_umtx.c?v=FREEBSD-6-0#L720
                     sys_getcontext: ALLOW,
                     sys_setcontext: ALLOW,
                     sys_pread: ALLOW,
@@ -198,6 +199,7 @@ class IsolateTracer(dict):
                     sys_thr_exit: ALLOW,
                     sys_thr_kill: ALLOW,
                     sys_thr_self: ALLOW,
+                    sys_thr_wake: ALLOW,
                     sys_sigsuspend: ALLOW,
                     sys_clock_getcpuclockid2: ALLOW,
                     sys_fstatfs: ALLOW,
@@ -356,13 +358,16 @@ class IsolateTracer(dict):
             file = os.path.join(f'/proc/{debugger.tid}', os.path.relpath(file, '/proc/self'))
             projected = '/' + os.path.normpath(file).lstrip('/')
         elif normalized.startswith(f'/proc/{debugger.tid}/'):
-            # If the child process uses /proc/getpid()/foo, set the normalized path to be /proc/self/foo.
+            # If the child process uses /proc/[tid]/foo, set the normalized path to be /proc/self/foo.
             # Access rules can more easily check /proc/self.
             normalized = os.path.join('/proc/self', os.path.relpath(file, f'/proc/{debugger.tid}'))
+        elif normalized.startswith(f'/proc/{debugger.pid}/'):
+            # Normalize /proc/[pid]/foo to /proc/self/foo. LEAN4 uses this.
+            normalized = os.path.join('/proc/self', os.path.relpath(file, f'/proc/{debugger.pid}'))
         real = os.path.realpath(file)
 
         try:
-            same = normalized == real or os.path.samefile(projected, real)
+            same = normalized == real or real.startswith('/memfd:') or os.path.samefile(projected, real)
         except OSError:
             raise DeniedSyscall(ACCESS_ENOENT, f'Cannot stat, file: {file}, projected: {projected}, real: {real}')
 
@@ -377,20 +382,28 @@ class IsolateTracer(dict):
         if normalized != real:
             proc_dir = f'/proc/{debugger.tid}'
             if real.startswith(proc_dir):
-                real = os.path.join('/proc/self', os.path.relpath(real, proc_dir))
+                relpath = os.path.relpath(real, proc_dir)
+                if relpath == '.':
+                    # Special-case the root /proc/self directory, otherwise the branch below generates '/proc/self/.'
+                    # which will fail the FS jail check since abspath('/proc/self/.') = '/proc/self' != '/proc/self/.'.
+                    real = '/proc/self'
+                else:
+                    real = os.path.join('/proc/self', relpath)
 
-            if not fs_jail.check(real):
+            if not real.startswith('/memfd:') and not fs_jail.check(real):
                 raise DeniedSyscall(ACCESS_EACCES, f'Denying {file}, real path {real}')
 
     def handle_kill(self, debugger: Debugger) -> None:
         # Allow tgkill to execute as long as the target thread group is the debugged process
-        # libstdc++ seems to use this to signal itself, see <https://github.com/DMOJ/judge/issues/183>
-        if debugger.uarg0 != debugger.pid:
-            raise DeniedSyscall(ACCESS_EPERM, 'Cannot kill other processes')
+        # libstdc++ seems to use this to signal itself, see <https://github.com/DMOJ/judge-server/issues/183>
+        target = debugger.uarg0
+        if target != debugger.pid:
+            raise DeniedSyscall(ACCESS_EPERM, f'Cannot kill other processes (target={target}, self={debugger.pid})')
 
     def handle_prlimit(self, debugger: Debugger) -> None:
-        if debugger.uarg0 not in (0, debugger.pid):
-            raise DeniedSyscall(ACCESS_EPERM, 'Cannot prlimit other processes')
+        target = debugger.uarg0
+        if target not in (0, debugger.pid):
+            raise DeniedSyscall(ACCESS_EPERM, f'Cannot prlimit other processes (target={target}, self={debugger.pid})')
 
     def handle_prctl(self, debugger: Debugger) -> None:
         PR_GET_DUMPABLE = 3
@@ -398,6 +411,8 @@ class IsolateTracer(dict):
         PR_GET_NAME = 16
         PR_CAPBSET_READ = 23
         PR_SET_THP_DISABLE = 41
+        PR_SVE_SET_VL = 50
+        PR_SVE_GET_VL = 51
         PR_SET_VMA = 0x53564D41  # Used on Android
         if debugger.arg0 not in (
             PR_GET_DUMPABLE,
@@ -406,6 +421,8 @@ class IsolateTracer(dict):
             PR_CAPBSET_READ,
             PR_SET_THP_DISABLE,
             PR_SET_VMA,
+            PR_SVE_SET_VL,
+            PR_SVE_GET_VL,
         ):
             raise DeniedSyscall(protection_fault, f'Non-whitelisted prctl option: {debugger.arg0}')
 
@@ -433,7 +450,7 @@ def wrap_access_check(syscall: int, check: AccessChecker) -> HandlerCallback:
     return inner
 
 
-def protection_fault(self, debugger: Debugger) -> bool:
+def protection_fault(debugger: Debugger) -> bool:
     return False
 
 
