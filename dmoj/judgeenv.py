@@ -305,11 +305,6 @@ def get_supported_problems_and_mtimes(warnings: bool = True) -> List[Tuple[str, 
                 problem_dir = os.path.dirname(problem_config)
                 problem = utf8text(os.path.basename(problem_dir))
 
-                # Temp print
-                print_ansi(
-                    f'#ansi[LOG: problem {problem} found at {problem_dir}](green)'
-                )
-
                 if problem in problem_dirs:
                     if warnings:
                         print_ansi(

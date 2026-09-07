@@ -1,4 +1,4 @@
-FROM dmoj/runtimes-tier3
+FROM ghcr.io/dmoj/runtimes-tier3:latest
 
 ARG TAG=master
 RUN mkdir /judge /problems && cd /judge && \
